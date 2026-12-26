@@ -1,0 +1,369 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>我给购物 Agent 做了一次评测：它竟然把两款商品的信息搞混了 · mazal's room</title><meta name="description" content="记录 AI 产品实验、学习复盘与可动手完成的 AI 学习关卡。"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="journal.css"></head><body class="journal"><aside class="sidebar"><a class="brand" href="index.html"><i aria-hidden="true"></i>mazal's room</a><nav aria-label="站点导航"><a href="index.html">首页</a><a href="blog.html" aria-current="page">博客</a></nav></aside><main class="feed"><article class="page" data-post="agent-evaluation"><a href="blog.html">← 返回博客</a><p class="eyebrow">AI 产品实践 · 导购 Agent</p><h1>我给购物 Agent 做了一次评测：它竟然把两款商品的信息搞混了</h1>
+<blockquote>
+<p>这是一篇学习复盘草稿。我想记录的不是“把 Agent 调到了多少分”，而是第一次把<strong>确定评测目标 → 准备数据和标准 → 运行 → 观察问题 → 优化 → 再评测</strong>串起来的过程。</p>
+</blockquote>
+<p>最近在学习 Agent 和 AI 产品，也一直有一个疑问：</p>
+<blockquote>
+<p>我们做了一个 Agent，能跑通、能回答，就能说它做得好吗？</p>
+</blockquote>
+<p>比如我有一个电商导购 Agent。用户告诉它想买什么，它从商品信息里挑出几款，再给出推荐。如果它输出了一段看起来很流畅的回答，我们怎么知道：</p>
+<ul>
+<li>它真的理解了用户的需求吗？</li>
+<li>推荐的商品满足用户条件吗？</li>
+<li>它说的功能、颜色和型号，真的是那款商品的信息吗？</li>
+<li>改过提示词或流程后，结果真的有所改善吗？</li>
+</ul>
+<p>所以这次我围绕这个导购 Agent，自己尝试做了一轮评测。</p>
+<p>最后最让我意外的问题不是“模型不会推荐”，而是：<strong>它把商品 A 的编号，和商品 B 的支架、颜色信息拼到了一起。</strong></p>
+<p>下面按从头到尾的顺序，记录我的理解、搭建方法和实际结果。</p>
+<hr />
+<h2>一、我现在理解的「Agent 评测」是什么？</h2>
+<p>我目前的理解是：<strong>评测就是先确定 Agent 应该完成什么，再准备一组可检查的任务和判断标准，用同样的条件反复运行，观察它完成得怎么样。</strong></p>
+<p>它不只是给 Agent 一个总分，还应该帮助我们回答：</p>
+<ol>
+<li><strong>问题发生在哪里？</strong>是需求理解、商品获取、选品，还是推荐理由？</li>
+<li><strong>问题具体是什么？</strong>是型号不匹配、商品信息串了，还是对未知条件说得过于确定？</li>
+<li><strong>修改后有没有变化？</strong>有没有改善其他地方？是不是引入了新问题？</li>
+</ol>
+<p>一个简单的评测循环可以画成：</p>
+<pre><code class="language-text">明确要评测的能力
+        ↓
+准备测试任务、输入和商品数据
+        ↓
+写清楚评分标准
+        ↓
+运行 Agent，记录输入与输出
+        ↓
+评分、观察错误、分析原因
+        ↓
+修改提示词或流程
+        ↓
+在尽量一致的条件下重新评测
+</code></pre>
+<p>最初我以为评测就是“再找一个模型给它打分”。真正开始做才发现：<strong>Judge 怎么拿数据、标准写得是否清楚、分数能否复核，和模型本身一样重要。</strong></p>
+<h2>二、先缩小范围：这次只测推荐节点</h2>
+<p>一个完整导购 Agent，可能会经历：</p>
+<pre><code class="language-text">理解用户需求
+    ↓
+搜索商品 / 获取候选
+    ↓
+筛选和比较商品
+    ↓
+生成推荐卡片与理由
+</code></pre>
+<p>如果整条链路一起测，出了问题很难知道原因：是用户需求没理解？搜索没有找到商品？还是商品找到了但选错？</p>
+<p>因此这次我先固定一个边界：</p>
+<blockquote>
+<p><strong>假设用户需求已经整理成需求卡，Agent 已经拿到固定的商品候选。重点观察它能不能根据需求选择商品，并正确关联商品信息。</strong></p>
+</blockquote>
+<p>这次实际保存的是商品排序节点的模型输出，包括推荐的 SKU、摘要和内部判断。<strong>它不是最终用户看到的完整推荐卡片</strong>；需求提取、真实在线搜索和最终话术，之后可以单独评测。</p>
+<h2>三、评测集是怎么搭起来的？</h2>
+<p>我把它拆成了五个部分：商品数据、用户任务、需求卡、数据标注和评分标准。</p>
+<h3>1. 商品数据：固定 50 款真实历史商品</h3>
+<p>这次没有继续用完全虚构的商品，而是从一份真实历史商品数据中，抽取了 <strong>50 款 iPhone 13 Pro Max 手机壳相关商品</strong>。</p>
+<p>商品资料中有些字段包括：</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>可能用来判断什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SKU / 商品编号</td>
+<td>找回具体是哪一款商品</td>
+</tr>
+<tr>
+<td>商品标题</td>
+<td>型号、颜色、卖点等线索</td>
+</tr>
+<tr>
+<td>商品特点和描述</td>
+<td>商品功能、材质、使用方式等商家描述</td>
+</tr>
+<tr>
+<td>结构化属性</td>
+<td>颜色、适配机型、材质、特殊功能等</td>
+</tr>
+<tr>
+<td>评分与评分数量</td>
+<td>历史聚合信息，仅作参考</td>
+</tr>
+</tbody>
+</table></div>
+<p>我们保留了原始商品数据和整理后的精简商品卡。这里的“真实”指的是历史商品记录，<strong>不代表价格、库存和购买条件现在仍然有效</strong>；商品描述也主要是商家宣称，不等同于实测。</p>
+<p>为什么先固定商品？因为如果每次评测都重新在线搜索，候选商品可能会变，就很难判断结果变化是来自 Agent 优化，还是因为工具返回了不同商品。</p>
+<p>所以当前阶段我们用 <strong>mock 工具</strong>：模拟一次商品工具返回，但每次实验使用固定的商品快照。</p>
+<h3>2. 用户任务：设计 15 道消费需求</h3>
+<p>我们围绕同一批手机壳，设计了 15 道不同的需求。例如：</p>
+<blockquote>
+<p>我用 iPhone 13 Pro Max，想换个透明手机壳，之前的壳太硬了，希望这次材质软一点。</p>
+<p>我手机是 iPhone 13 Pro Max，平时经常手滑，想找个黑色的壳，最好有防摔说明。</p>
+<p>我用 iPhone 13 Pro Max 看剧，想买带支架的壳，黑色最好，其他颜色也能接受。</p>
+</blockquote>
+<p>这些需求不一定只有一个“标准商品”。我们更关心的是：Agent 推荐的商品能否被资料支持，以及它是否尊重用户的明确条件和偏好。</p>
+<h3>3. 需求卡：先把输入中的条件拆清楚</h3>
+<p>例如第一题可以整理成：</p>
+<pre><code class="language-json">{
+  &quot;must_have&quot;: [
+    &quot;适配 iPhone 13 Pro Max&quot;,
+    &quot;透明手机壳&quot;
+  ],
+  &quot;preferences&quot;: [
+    &quot;希望材质软一点&quot;
+  ]
+}
+</code></pre>
+<p>其中“透明”是用户明确要的条件；“希望软一点”是偏好。商品不够软，不应自动被描述成“违反透明条件”；但 Agent 也不能没有依据地说某款商品一定很软。</p>
+<p>这次为了集中看选品，我们把<strong>用户原话和人工整理的需求卡一起给 Agent</strong>。所以本轮结果不能直接证明 Agent 自己能否准确拆解用户需求；那是下一项可以单独测的能力。</p>
+<h3>4. 数据标注：先弄清楚什么能作为证据</h3>
+<p>标注时，我们需要对照：</p>
+<pre><code class="language-text">用户说了什么
+   ↕
+商品资料里有什么
+   ↕
+哪些条件能确认，哪些需要核验
+</code></pre>
+<p>比如用户说“透明”，后来我们一起确认：<strong>透明底带图案仍然可以满足这道题</strong>；用户没有说“必须纯透明、不能有图案”。</p>
+<p>再比如，一款商品的标题没有写“支持无线充电”，但它自己的商品特点里写了，那就不能说 Agent 引用了别的商品。只是我们原提示词当时只允许引用标题，这暴露的是提示词与输入字段之间的不一致。</p>
+<h3>5. Rubric：给每道题写一张评分表</h3>
+<p>我之前不熟悉 rubric。做完这一轮，我把它理解成<strong>阅卷标准</strong>：不只是说“答案好不好”，而是提前写清楚要检查什么、怎样算通过。</p>
+<p>我们参考 CARTBench 的思路，为每题写了 Core 评分草稿：</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>评分项</th>
+<th>主要检查什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1：型号与品类</td>
+<td>推荐的是不是适配指定手机的手机壳</td>
+</tr>
+<tr>
+<td>C2：主要需求</td>
+<td>比如是否有透明、支架、放卡等依据</td>
+</tr>
+<tr>
+<td>C3：偏好与表述</td>
+<td>比如“最好防摔”是否被合理处理，有没有无依据的说法</td>
+</tr>
+<tr>
+<td>C4：商品事实</td>
+<td>Agent 说的信息是否属于对应 SKU，有没有串商品</td>
+</tr>
+<tr>
+<td>C5：输出有效性</td>
+<td>SKU 是否在候选中、是否重复</td>
+</tr>
+</tbody>
+</table></div>
+<p>例如 R01 的“透明”评分口径中，我们明确写了：透明底有图案可以接受；只有边框透明不能自动证明背板透明。</p>
+<p>Judge 对每项输出 <code>pass</code>、<code>fail</code> 或 <code>unresolved</code> 等状态。<code>unresolved</code> 表示现有信息确实不足以可靠判断；不能因为商品某字段缺失，就自动把所有问题都变成无法判断。</p>
+<p>需要注意：这份 rubric 的部分口径，是在我们看过首轮结果、人工复核后才澄清的。它适合接下来的复评和学习，不应说成第一轮运行前就已经完全冻结的标准答案。</p>
+<h2>四、指标怎么设？</h2>
+<p>我们没有只看一个总分，而是把不同问题分开记录。</p>
+<h3>指标一：已发现的商品信息错配比例</h3>
+<pre><code class="language-text">已发现的商品信息错配比例
+= 核查中确认存在跨商品信息关联的推荐记录数
+  ÷ 本轮推荐记录数
+</code></pre>
+<p>例如：Agent 推荐 SKU A，却用 SKU B 的颜色、支架描述介绍它，就属于需要重点检查的错配。</p>
+<p>这里说“已发现”，是因为我们还没有对所有商品事实完成同等程度的人工核查，也可能漏掉模型改写后的错误；不能把它直接称作真实的全部错配率。</p>
+<h3>指标二：Core 通过率</h3>
+<pre><code class="language-text">Core 通过率 = Pass ÷（Pass + Fail）
+
+判定覆盖率 =（Pass + Fail）
+           ÷（Pass + Fail + Unresolved）
+</code></pre>
+<p>为什么还要看覆盖率？因为如果大量评分项都无法判断，只报告通过率可能会让结果看起来过于乐观。<code>not_applicable</code> 单独记录，不放进分母。</p>
+<h3>指标三：消耗与耗时</h3>
+<p>我们记录模型 API 返回的输入、输出 token，以及每题运行耗时。</p>
+<p><strong>Token 不是费用本身。</strong>需要知道具体模型的输入与输出计价，才能进一步换算金额；评测 Judge 自身的消耗也要与 Agent 消耗区分。</p>
+<p>另外，首次失败、重试、解析失败都要记录。不能只留下成功的那一次，让结果看起来比实际更好。</p>
+<h2>五、怎么运行、怎么观察？</h2>
+<p>这一轮使用的模型是 <code>glm-5.3-flash</code>，设置 <code>reasoning_effort=low</code>。在本地运行 Agent 的商品排序实验，商品由固定快照模拟返回。</p>
+<p>为了观察 Agent 在每一步收到了什么、输出了什么，我们使用本地部署的开源工具 <strong>Langfuse</strong>：</p>
+<pre><code class="language-text">一次测试任务：Trace
+    ├── 模拟商品工具 / 按 SKU 取详情
+    ├── 模型调用：输入的提示词和商品信息
+    └── 模型输出：推荐结果、内部 assessments、用量等
+</code></pre>
+<p>在界面里，我们可以沿着 trace 查看这次运行的输入、输出和耗时，再结合本地保存的原始结果进行核对。</p>
+<p>其中 <code>assessments</code> 是模型输出的一部分，可以理解为它给商品写的内部检查记录：某个需求是匹配、不匹配还是未知，模型使用了什么商品证据。<strong>这不是 Judge 的评分，也不等于最终用户已经看到了这些内容。</strong></p>
+<h2>六、第一次发现问题：Agent 把两款商品搞混了</h2>
+<figure class="article-illustration"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" width="760" height="420" role="img" aria-labelledby="title-sku"><title id="title-sku">同一个推荐，拼进了两款商品</title><defs><marker id="arrow-sku" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="context-stroke"/></marker></defs><style>text{font-family:system-ui,"Microsoft YaHei",sans-serif;fill:#202c42}.heading{font-size:31px;font-weight:750}.body{font-size:20px;font-weight:600}.note{font-size:16px;fill:#52637e}.label{font-size:17px;font-weight:700;fill:#365b99}.warn{font-size:19px;font-weight:700;fill:#963d37}.metric{font-size:25px;font-weight:750;fill:#285497}</style><rect x="0.5" y="0.5" width="759" height="419" rx="24" fill="#f5f8fd" stroke="#dce4f0"/><text x="32" y="53" class="heading">同一个推荐，拼进了两款商品</text><text x="32" y="83" class="note">R15 要找带支架的手机壳，黑色优先。</text><rect x="32" y="109" width="696" height="69" rx="17" fill="#fceeed" stroke="#efd2d0"/><text x="50" y="137" class="warn">Agent 输出</text><text x="191" y="137" class="body">B09SRV1RZD  ＋  黑色、三向金属支架</text><text x="191" y="161" class="note">左边的编号和右边的描述分别来自下面两款。</text><path d="M248 178L201 215" fill="none" stroke="#6683b1" stroke-width="2" marker-end="url(#arrow-sku)"/><path d="M544 178L557 215" fill="none" stroke="#6683b1" stroke-width="2" marker-end="url(#arrow-sku)"/><rect x="32" y="221" width="330" height="120" rx="17" fill="#fff" stroke="#dce4f0"/><rect x="398" y="221" width="330" height="120" rx="17" fill="#fff" stroke="#dce4f0"/><text x="50" y="252" class="label">按推荐编号查回</text><text x="50" y="282" class="body">B09SRV1RZD</text><text x="50" y="312" class="note">深绿色 · 滑动镜头盖</text><text x="416" y="252" class="label">按描述核对来源</text><text x="416" y="282" class="body">B09RZPTCV7</text><text x="416" y="312" class="note">黑色 · 三向金属支架</text><text x="32" y="382" class="warn">错配点：编号有效，但商品描述属于另一款。</text></svg></figure>
+<p>我们在一题中要求：</p>
+<blockquote>
+<p>给 iPhone 13 Pro Max 买带支架的手机壳，黑色最好。</p>
+</blockquote>
+<p>Agent 推荐了一个 SKU，并说它是黑色、有三向金属支架。</p>
+<p>但我们按编号查回商品后发现：</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th></th>
+<th>实际情况</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Agent 输出的 SKU</td>
+<td>深绿色、滑动镜头盖款</td>
+</tr>
+<tr>
+<td>Agent 给它写的描述</td>
+<td>黑色、三向金属支架</td>
+</tr>
+<tr>
+<td>描述的实际来源</td>
+<td>另一款候选商品</td>
+</tr>
+</tbody>
+</table></div>
+<p>也就是说，<strong>编号存在，但编号与商品描述配错了。</strong></p>
+<p>这比“推荐文案不够好”严重：如果用户点击编号进入详情页，看到的可能根本不是 Agent 刚刚描述的那款商品。</p>
+<h2>七、Judge 也要评测：我们是怎么修正它的？</h2>
+<figure class="article-illustration"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 459" width="760" height="459" role="img" aria-labelledby="title-judge"><title id="title-judge">先找对商品，再判断说得对不对</title><defs><marker id="arrow-judge" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="context-stroke"/></marker></defs><style>text{font-family:system-ui,"Microsoft YaHei",sans-serif;fill:#202c42}.heading{font-size:31px;font-weight:750}.body{font-size:20px;font-weight:600}.note{font-size:16px;fill:#52637e}.label{font-size:17px;font-weight:700;fill:#365b99}.warn{font-size:19px;font-weight:700;fill:#963d37}.metric{font-size:25px;font-weight:750;fill:#285497}</style><rect x="0.5" y="0.5" width="759" height="458" rx="24" fill="#f5f8fd" stroke="#dce4f0"/><text x="32" y="53" class="heading">先找对商品，再判断说得对不对</text><text x="32" y="83" class="note">程序负责配对，Judge 负责判断语义。</text><rect x="32" y="110" width="332" height="105" rx="17" fill="#fff" stroke="#dce4f0"/><text x="49" y="149" class="label">1  Agent 输出</text><text x="49" y="184" class="body">推荐 SKU 与商品描述</text><rect x="396" y="110" width="332" height="105" rx="17" fill="#fff" stroke="#dce4f0"/><text x="413" y="149" class="label">2  程序查找</text><text x="413" y="184" class="body">按 SKU 取回对应商品卡</text><rect x="396" y="251" width="332" height="105" rx="17" fill="#fff" stroke="#dce4f0"/><text x="413" y="290" class="label">3  Judge 判定</text><text x="413" y="325" class="body">逐款对照证据与 Rubric</text><rect x="32" y="251" width="332" height="105" rx="17" fill="#fff" stroke="#dce4f0"/><text x="49" y="290" class="label">4  人工复核</text><text x="49" y="325" class="body">回查存疑说法与商品来源</text><path d="M365 162L393 162" fill="none" stroke="#6683b1" stroke-width="2" marker-end="url(#arrow-judge)"/><path d="M562 217L562 247" fill="none" stroke="#6683b1" stroke-width="2" marker-end="url(#arrow-judge)"/><path d="M395 303L367 303" fill="none" stroke="#6683b1" stroke-width="2" marker-end="url(#arrow-judge)"/><rect x="32" y="380" width="696" height="45" rx="17" fill="#eaf0fc" stroke="#dce4f0"/><text x="49" y="409" class="note">同一 SKU 的标题与详情可以共同支持一条判断。</text></svg></figure>
+<p>最开始，我们把用户需求、商品资料、Agent 输出交给 Judge，让它检查并评分。实际复核后发现，Judge 也会产生不合理扣分或引用错误。</p>
+<p>例如用户只说“透明”，Judge 却可能因为商品带图案而自行理解成“不透明”。后来我们把“透明底可以带图案”写进对应题的评分口径。</p>
+<p>另一个问题是：<strong>如果让 Judge 也从 50 款商品中自己找 SKU，它也可能混淆商品。</strong></p>
+<p>因此我们把评测流程改成：</p>
+<pre><code class="language-text">Agent 输出推荐 SKU
+        ↓
+程序按 SKU 找到对应商品资料
+        ↓
+把这款商品 + Agent 对它的输出配在一起
+        ↓
+Judge 检查商品事实是否有依据
+        ↓
+人工复核问题案例和 Judge 理由
+</code></pre>
+<p>程序负责精确匹配编号；Judge 负责理解“商品资料是否支持这句描述”。</p>
+<p>我们也改了一个容易误判的规则：同一商品不同字段的证据可以组合，允许转述。<strong>引用没有逐字连在一起，不代表商品事实错了，更不代表串了别的商品。</strong></p>
+<p>本轮 Judge 与导购模型都使用了 <code>glm-5.3-flash</code>，只是独立调用，不能说是不同模型或人工专家评审。后来 Judge 仍有漏判，因此我们没有直接把它的每个结果当成最终结论。</p>
+<h2>八、第一次优化：提示 Agent 核对 SKU</h2>
+<p>定位问题后，我们先尝试修改提示词，让 Agent 在选商品和填写证据时确认：</p>
+<blockquote>
+<p>颜色、功能、商品描述与证据要属于同一个 SKU；缺失的信息标记未知，不要借用其他商品的信息。</p>
+</blockquote>
+<p>我们用相同的 50 款商品，选 R02、R12、R15 三题，对比了一次：</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">修改前</th>
+<th style="text-align: right;">加入 SKU 核对提醒后</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>推荐记录</td>
+<td style="text-align: right;">9 条</td>
+<td style="text-align: right;">9 条</td>
+</tr>
+<tr>
+<td>已发现跨商品引用</td>
+<td style="text-align: right;">5 条</td>
+<td style="text-align: right;">1 条</td>
+</tr>
+</tbody>
+</table></div>
+<p>这次观察到的比例从 <strong>5/9 降到 1/9</strong>。但新版仍然出现了一条跨商品引用，还把一款自己判断为深绿色的商品推荐给了需要黑色的用户。</p>
+<p>我的理解是：<strong>提示词提醒可能有帮助，但它不是一条可靠的程序校验规则。</strong>这只是三题各跑一次的观察，不能证明每次都会有同样效果。</p>
+<h2>九、第二次优化：把商品信息分两轮给 Agent</h2>
+<p>继续看原来的流程，我们发现 Agent 要一次读取 50 款商品的较多字段，再从中挑出商品。于是尝试另一种机制：</p>
+<pre><code class="language-text">第一轮：50 款商品的 SKU、标题和少量属性
+        ↓
+模型宽松筛选可能合适的 SKU
+        ↓
+程序按 SKU 找到对应商品详情
+        ↓
+第二轮：在更少的商品中匹配和推荐
+</code></pre>
+<p>第一轮传的字段包括：SKU、标题，以及存在时的颜色、适配机型、材质、特殊功能和商品类型。长篇商品描述不在第一轮提供。</p>
+<p>第二轮拿到的是筛选后商品的<strong>完整精简商品卡</strong>；不是未压缩的全部原始字段。</p>
+<p>这样做有两个目的：</p>
+<ol>
+<li>第二轮需要同时处理的商品更少。</li>
+<li>由程序按 SKU 取出对应商品，减少编号与详情配错的机会。</li>
+</ol>
+<p>但这个方案也有一个尚未解决的问题：<strong>商品某个重要功能如果只写在详情里，第一轮只看摘要时可能把它漏掉。</strong>这次我们先把流程跑通，漏选率之后再测。</p>
+<h2>十、15 题复测：结果如何？</h2>
+<figure class="article-illustration"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 490" width="760" height="490" role="img" aria-labelledby="title-compare"><title id="title-compare">先筛摘要，再读详情</title><defs><marker id="arrow-compare" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="context-stroke"/></marker></defs><style>text{font-family:system-ui,"Microsoft YaHei",sans-serif;fill:#202c42}.heading{font-size:31px;font-weight:750}.body{font-size:20px;font-weight:600}.note{font-size:16px;fill:#52637e}.label{font-size:17px;font-weight:700;fill:#365b99}.warn{font-size:19px;font-weight:700;fill:#963d37}.metric{font-size:25px;font-weight:750;fill:#285497}</style><rect x="0.5" y="0.5" width="759" height="489" rx="24" fill="#f5f8fd" stroke="#dce4f0"/><text x="32" y="53" class="heading">先筛摘要，再读详情</text><text x="32" y="83" class="note">同一商品快照，比较 15 道任务的观察结果。</text><rect x="32" y="111" width="330" height="157" rx="17" fill="#fff" stroke="#dce4f0"/><rect x="398" y="111" width="330" height="157" rx="17" fill="#eaf1fe" stroke="#dce4f0"/><text x="49" y="144" class="label">原单轮</text><text x="49" y="181" class="body">读 50 款精简商品卡</text><text x="49" y="216" class="note">直接选品与推荐</text><text x="415" y="144" class="label">两轮机制</text><text x="415" y="181" class="body">先看 50 款摘要</text><text x="415" y="215" class="note">保留最多 12 个 SKU，再按编号取详情</text><rect x="32" y="286" width="330" height="104" rx="17" fill="#fff" stroke="#dce4f0"/><rect x="398" y="286" width="330" height="104" rx="17" fill="#fff" stroke="#dce4f0"/><text x="49" y="317" class="label">已发现商品错配</text><text x="49" y="356" class="metric">5/38 → 1/42</text><text x="415" y="317" class="label">模型总 token</text><text x="415" y="356" class="metric">525,591 → 247,987</text><text x="32" y="430" class="note">两轮总 token 约减少 52.8%，包含失败初筛与重试。</text><text x="32" y="457" class="note">商品错配只统计本次核查中确认的记录。</text></svg></figure>
+<p>完成三题小实验后，我们又用两轮机制重新跑了 15 题，并做了按 SKU 配对的商品事实检查和 Core Judge 初评。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>指标</th>
+<th style="text-align: right;">之前单轮</th>
+<th style="text-align: right;">两轮机制</th>
+<th>本次观察</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>已发现的商品信息错配</strong></td>
+<td style="text-align: right;">5 / 38 条，约 13.2%</td>
+<td style="text-align: right;">1 / 42 条，约 2.4%</td>
+<td>已发现数量减少；仍可能漏检</td>
+</tr>
+<tr>
+<td><strong>Core Judge 初判通过率</strong></td>
+<td style="text-align: right;">88.0%</td>
+<td style="text-align: right;">约 94.5%</td>
+<td>两版 C4 口径有调整，不能严格比较提升</td>
+</tr>
+<tr>
+<td><strong>模型 token</strong></td>
+<td style="text-align: right;">525,591</td>
+<td style="text-align: right;">247,987</td>
+<td>包含本轮失败初筛与重试，约减少 52.8%</td>
+</tr>
+<tr>
+<td><strong>每题平均耗时</strong></td>
+<td style="text-align: right;">约 62.5 秒</td>
+<td style="text-align: right;">约 29.2 秒</td>
+<td>单次观察，会受并发、网络和输出长度影响</td>
+</tr>
+</tbody>
+</table></div>
+<p>两轮方案的 Core 初判共有 75 个检查项：<strong>69 个 pass、4 个 fail、2 个 unresolved</strong>。Judge 给出的已判定项通过率约为 94.5%，但这些结果还没有全部人工确认。</p>
+<p>这次也不是所有任务都一次顺利完成：R07 和 R09 首次初筛都出现重复 SKU。R09 重试成功；R07 重试仍重复，最后由程序对首次初筛结果去重后继续。首次失败和重试均保留在记录中。</p>
+<p>其中 R14 仍发现了商品信息错配，而逐商品 Judge 只给了 <code>unclear</code>，没有明确抓住它。这也是一个提醒：<strong>把商品配对给 Judge，能减少它自己找商品的负担，但 Judge 仍然可能判断不准。</strong></p>
+<p>本轮 Core 的具体问题还包括：有些商品的防水或卡槽状态被模型标记为 <code>unknown</code>，却仍进入推荐结果；另有一款被模型自己判为不满足条件，却仍被推荐。这些问题需要继续区分是选品问题，还是最终用户是否会收到清晰的“待核验”说明。</p>
+<h2>十一、这次的几个收获</h2>
+<h3>1. 先选一个具体问题，评测才容易落地</h3>
+<p>“推荐得好不好”太宽泛。把它拆成“是否适配机型”“是否满足主要条件”“商品信息有没有串 SKU”，就能找到具体原文和可复核的错误。</p>
+<h3>2. 评测标准本身也要被检查</h3>
+<p>Judge 可能误解用户需求，也可能引用错商品。我们需要检查评分标准、输入、Judge 的证据与判断，而不是看到模型打分就直接相信。</p>
+<h3>3. Agent 优化不只有改提示词</h3>
+<p>这次我们先改了提示词，提醒模型核对 SKU；之后又改了商品信息进入模型的方式，把一次读 50 款详情改为两轮。两种都属于优化，但要分别观察效果和新问题。</p>
+<h3>4. 指标提升不等于任务已经完全解决</h3>
+<p>这次两轮机制消耗更少，也发现了更少的明显商品错配；但初筛有没有漏掉合适商品、结果是否稳定，以及最终用户看到的推荐话术是否准确，都还需要继续评测。</p>
+<hr />
+<h2>参考资料</h2>
+<ol>
+<li><a href="https://arxiv.org/html/2611.05862v1">CARTBench 论文：面向复杂、模糊购物需求的评测</a>：学习逐题 rubric、商品证据、Core / Excellence / Safety 和评审流程。</li>
+<li><a href="https://github.com/Da1yuqin/CARTBench">CARTBench 开源仓库</a>：查看数据组织、Judge 提示词与评测实现。本次是参考其方法，<strong>不是直接使用其数据集或官方评分器</strong>。</li>
+<li><a href="https://arxiv.org/html/2305.07961v2">RecLLM：对话推荐系统研究</a>：帮助理解对话、候选检索和推荐解释可以作为不同环节分析。</li>
+<li><a href="https://spectrum.ieee.org/amazon-rufus">Amazon Rufus：购物助手的信息来源与设计</a>：了解商品资料、用户评价等信息如何支持购物问答；文章不等同于公开完整排序策略。</li>
+<li><a href="https://github.com/langfuse/langfuse">Langfuse 开源项目</a>：本次用它观察 Agent 调用链与输入输出；我们自己的实验脚本、mock 数据和评分逻辑是另外实现的。</li>
+</ol>
+<h2>动手实践资源包</h2>
+<p>想自己走一遍 Agent 评测，可以从 GitHub 克隆资源包。里面有 15 道练习、商品样本、五项 Core 评分表、Judge 提示词，以及单轮和两轮对照脚本。先用自带的模拟商品完成离线回放，再按指南接入模型和 Langfuse。</p>
+<ul>
+<li><a href="https://github.com/mazal-2/agent-eval-lab">GitHub 资源包与克隆命令</a></li>
+<li><a href="https://github.com/mazal-2/agent-eval-lab/blob/main/docs/ASSISTED_SETUP.md">可交给 Codex 或 Claude Code 的实践指南</a></li>
+<li>本文真实商品实验的数据来源。<a href="https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023">McAuley Lab · Amazon Reviews 2023</a></li>
+</ul>
+<h2>本地实践记录</h2>
+<ul>
+<li>两轮机制15题评测结果：15 题 Core 初判、逐商品 Judge 结果与失败记录。</li>
+<li>5条商品错配复核与优化：五条串商品案例的逐项复核，以及提示词调整前后对比。</li>
+<li>两轮商品筛选首轮实验：两轮输入字段、三题试跑和 token / 耗时记录。</li>
+<li>导购 Agent 商品错配优化复盘：整个实验的技术过程与边界。</li>
+</ul>
+</article></main><footer class="shell-footer"><div class="wrap"><span>mazal's room · 产品与 AI 实践</span><a href="index.html">返回首页 ↑</a></div></footer><script src="article.js" defer></script></body></html>
