@@ -1,5 +1,15 @@
 [
   {
+    "id": "agent-evals-basics",
+    "title": "Agent 评测基础 · 1 分钟速通",
+    "summary": "读 Anthropic 的工程文章，用一个导购案例讲清评分器、两种通过率，以及怎么从零搭评测集。",
+    "topic": "学习笔记",
+    "image": null,
+    "coverText": "Agent 评测基础",
+    "url": "agent-evals-basics.html",
+    "date": "2026-12-26"
+  },
+  {
     "id": "agent-evaluation",
     "title": "Agent 评测实践：从评测集与评测指标搭建到观测调优",
     "summary": "用 50 款商品与 15 道任务，记录如何写 Rubric、校准 Judge，并比较两次优化。",

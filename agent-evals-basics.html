@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent 评测基础 · 1 分钟速通 | mazal's room</title>
+  <meta name="description" content="Anthropic Agent 评测读书笔记。用一个导购案例讲清评分器、能力与回归评测、pass@k 和 pass^k，以及如何从零搭评测集。">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="journal.css">
+</head>
+<body class="journal">
+  <aside class="sidebar">
+    <a class="brand" href="index.html"><i aria-hidden="true"></i>mazal's room</a>
+    <nav aria-label="站点导航"><a href="index.html">首页</a><a href="blog.html">博客</a></nav>
+  </aside>
+  <main class="feed">
+    <article class="page" data-post="agent-evals-basics">
+      <a href="blog.html">← 返回博客</a>
+      <p class="eyebrow">学习笔记 · Anthropic</p>
+      <h1>Agent 评测基础<br>1 分钟速通</h1>
+      <p class="lede">Anthropic Agent 评测读书笔记</p>
+
+      <h2>1. 评测是什么？</h2>
+      <p>给 Agent 一道任务，先定通过条件，再检查结果。跑一次叫 <strong>Trial</strong>，过程记录叫 <strong>Trace</strong>。比如导购 Agent 说“有支架”，就按 SKU 查商品资料。</p>
+
+      <h2>2. 三种评分器</h2>
+      <ul>
+        <li><strong>代码</strong>查 SKU 是否存在、价格是否超预算。</li>
+        <li><strong>LLM Judge</strong>按评分标准（Rubric）判断推荐理由是否有证据。证据不足可判 <code>unknown</code>。</li>
+        <li><strong>人工</strong>复核争议案例，校准 Judge。</li>
+      </ul>
+
+      <h2>3. 两类评测、两个指标</h2>
+      <ul>
+        <li><strong>能力评测</strong>看新任务能不能做。<strong>回归评测</strong>看改版后原来会做的任务还能不能做。</li>
+        <li><strong>pass@k</strong>看跑 <em>k</em> 次至少通过一次的概率。<strong>pass<sup>k</sup></strong>看 <em>k</em> 次全部通过的概率。</li>
+      </ul>
+
+      <h2>4. 怎么搭一套评测？</h2>
+      <ol>
+        <li><strong>挑题</strong>：从高频任务、已知错误和客服反馈里选。既测有合格商品怎么选，也测没有时会不会硬推。</li>
+        <li><strong>定标准</strong>：写清通过条件，准备一个能通过的答案。复杂任务可以分项评分。</li>
+        <li><strong>跑和查</strong>：固定数据，每次从同一状态开始。翻 Trace 区分 Agent 出错、题目含糊和评分误判。</li>
+        <li><strong>维护</strong>：稳定通过的题留作回归，补新难例。上线后结合监控、用户反馈和 A/B 测试。</li>
+      </ol>
+      <p><a href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic 原文</a> · <a href="agent-evaluation.html">导购 Agent 评测实践</a></p>
+    </article>
+  </main>
+</body>
+</html>

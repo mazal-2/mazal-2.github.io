@@ -17,7 +17,7 @@ function render() {
       cover.classList.add('evidence-cover');
       cover.setAttribute('aria-label', '阅读 ' + post.title);
       const mark = document.createElement('span');
-      mark.textContent = 'SKU → 商品证据';
+      mark.textContent = post.coverText || 'SKU → 商品证据';
       cover.replaceChildren(mark);
     }
     card.querySelector('small').textContent = [post.topic, post.date].filter(Boolean).join(' · ');
