@@ -18,32 +18,58 @@
       <a href="blog.html">← 返回博客</a>
       <p class="eyebrow">学习笔记 · Anthropic</p>
       <h1>Agent 评测基础<br>1 分钟速通</h1>
-      <p class="lede">Anthropic Agent 评测读书笔记</p>
+      <p class="lede">Anthropic Agent 评测读书笔记。六组知识点，从定义、评分到搭建与维护。</p>
 
       <h2>1. 评测是什么？</h2>
-      <p>给 Agent 一道任务，先定通过条件，再检查结果。跑一次叫 <strong>Trial</strong>，过程记录叫 <strong>Trace</strong>。比如导购 Agent 说“有支架”，就按 SKU 查商品资料。</p>
-
-      <h2>2. 三种评分器</h2>
+      <p>给 Agent 一道任务，提前写清楚怎样算成功，再用评分器检查。比如导购 Agent 说某款手机壳有支架，就按 SKU 查回商品资料，核对这句推荐理由。</p>
       <ul>
-        <li><strong>代码</strong>查 SKU 是否存在、价格是否超预算。</li>
-        <li><strong>LLM Judge</strong>按评分标准（Rubric）判断推荐理由是否有证据。证据不足可判 <code>unknown</code>。</li>
-        <li><strong>人工</strong>复核争议案例，校准 Judge。</li>
+        <li><strong>Task（任务）</strong>：输入和通过条件。<strong>Trial（单次运行）</strong>：同一道题的一次尝试。</li>
+        <li><strong>Trace（运行记录）</strong>：记录模型输出、工具调用及返回。<strong>Outcome（最终结果）</strong>：核对任务实际完成了什么。例如客服说“退款成功”，还要看系统里是否真的有退款。</li>
+        <li><strong>评测框架</strong>负责跑题、留记录、评分和汇总。一批用来检验同类能力的题组成评测集。</li>
       </ul>
 
-      <h2>3. 两类评测、两个指标</h2>
+      <h2>2. 三种评分器怎么分工？</h2>
       <ul>
-        <li><strong>能力评测</strong>看新任务能不能做。<strong>回归评测</strong>看改版后原来会做的任务还能不能做。</li>
-        <li><strong>pass@k</strong>看跑 <em>k</em> 次至少通过一次的概率。<strong>pass<sup>k</sup></strong>看 <em>k</em> 次全部通过的概率。</li>
+        <li><strong>代码评分器。</strong>适合可精确核对的条件，例如 SKU 是否存在、价格是否超预算。</li>
+        <li><strong>模型评分器（LLM Judge）。</strong>按评分标准（Rubric）判断语义，例如商品资料能否支持推荐理由。</li>
+        <li><strong>人工评分。</strong>适合复核难例、明确业务边界和校准 Judge。</li>
       </ul>
+      <p>评分方式跟着任务走。代码 Agent 可以跑测试，研究 Agent 可以查来源，导购 Agent 可以把 SKU 核对交给程序，再让 Judge 判断商品证据。</p>
 
-      <h2>4. 怎么搭一套评测？</h2>
+      <h2>3. 能力评测与回归评测</h2>
+      <ul>
+        <li><strong>能力评测</strong>问“Agent 现在能做到什么？”例如需求含糊、偏好冲突时，能不能给出合理推荐。</li>
+        <li><strong>回归评测</strong>问“改版后，原来会做的事还能稳定完成吗？”例如改了推荐流程之后，是否仍能按 SKU 匹配证据。</li>
+      </ul>
+      <p>能力题如果已经稳定通过，可以转成回归题，再用更难的新题继续测能力。</p>
+
+      <h2>4. 同一道题多跑几次，怎么看？</h2>
+      <ul>
+        <li><strong>pass@k</strong>：跑 <em>k</em> 次，至少有一次通过的概率。尝试次数越多，越容易至少成功一次。</li>
+        <li><strong>pass<sup>k</sup></strong>：跑 <em>k</em> 次，每次都通过的概率。尝试次数越多，全部成功的门槛越高。</li>
+      </ul>
+      <p>例如同一道题跑三次，结果是“过、过、没过”。这一组满足“至少一次通过”，没有满足“三次全通过”。用户通常只看到一次推荐，所以稳定性值得单独观察。</p>
+
+      <h2>5. 从零搭评测集的八步</h2>
+      <p>先从开发中已经在检查的场景下手。原文建议，早期可以用 20–50 道来自真实失败的简单题起步。</p>
       <ol>
-        <li><strong>挑题</strong>：从高频任务、已知错误和客服反馈里选。既测有合格商品怎么选，也测没有时会不会硬推。</li>
-        <li><strong>定标准</strong>：写清通过条件，准备一个能通过的答案。复杂任务可以分项评分。</li>
-        <li><strong>跑和查</strong>：固定数据，每次从同一状态开始。翻 Trace 区分 Agent 出错、题目含糊和评分误判。</li>
-        <li><strong>维护</strong>：稳定通过的题留作回归，补新难例。上线后结合监控、用户反馈和 A/B 测试。</li>
+        <li><strong>从手工检查挑题。</strong>翻 Bug 库、高频用户任务和客服反馈，优先收录用户影响大的问题。</li>
+        <li><strong>写清任务与参考解法。</strong>把通过条件写到两个人独立审阅也能一致判断。至少准备一个能通过所有评分项的答案，同时接受满足条件的其他解法。</li>
+        <li><strong>让题集覆盖正反情形。</strong>既测有合格商品时能否找出来，也测没有合格商品时能否说明情况。</li>
+        <li><strong>固定环境，隔离运行。</strong>尽量贴近实际使用。每次从干净的状态开始，避免上次运行修改的数据影响下一次。导购实验可以复用同一份商品快照。</li>
+        <li><strong>设计评分器。</strong>能用程序核对的先交给程序，语义交给 Judge，再用人工样例校准。优先检查任务结果，复杂任务分项给分。可以按维度独立评判，证据不足允许 Judge 输出 <code>unknown</code>。</li>
+        <li><strong>抽查 Trace 和判分。</strong>低分之后回看输入、工具返回、输出和评分依据，区分 Agent 做错、题目写含糊、评分器误判。</li>
+        <li><strong>留意能力题是否饱和。</strong>题目经常全过时，保留它们防回归，同时补充更有挑战的用例来区分新旧版本。</li>
+        <li><strong>持续维护和共建。</strong>明确谁维护评测集，让产品、工程和客服把新需求与真实失败补成题。</li>
       </ol>
-      <p><a href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic 原文</a> · <a href="agent-evaluation.html">导购 Agent 评测实践</a></p>
+
+      <h2>6. 自动评测之外，还看什么？</h2>
+      <ul>
+        <li><strong>开发和改版时</strong>用自动化评测重复跑题，及时发现退步。</li>
+        <li><strong>上线后</strong>看线上监控、用户反馈和 A/B 测试，补充真实使用中的表现。</li>
+        <li><strong>定期复盘时</strong>人工抽查完整运行记录，系统性地对齐人工与 Judge 的评分。</li>
+      </ul>
+      <p><a href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic 原文 · Demystifying evals for AI agents</a> · <a href="agent-evaluation.html">导购 Agent 评测实践</a></p>
     </article>
   </main>
 </body>
